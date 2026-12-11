@@ -212,6 +212,22 @@ $("btn-report").addEventListener("click", async (ev) => {
   }
 });
 
+$("btn-slack").addEventListener("click", async (ev) => {
+  const btn = ev.currentTarget;
+  btn.disabled = true;
+  $("output").textContent = "Slack으로 보내는 중...";
+  try {
+    const res = await fetch("/api/slack-report", { method: "POST" });
+    const data = await res.json();
+    $("output").textContent = res.ok ? `Slack 전송 완료\n\n${data.message}` : data.detail;
+    await refresh();
+  } catch (e) {
+    $("output").textContent = "Slack 전송 실패: " + e;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
 function renderAutoSync(state) {
   const btn = $("btn-auto");
   btn.textContent = `10분 자동 동기화: ${state.enabled ? "ON" : "OFF"}`;

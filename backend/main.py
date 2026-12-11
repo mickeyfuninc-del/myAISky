@@ -24,11 +24,27 @@ FRONTEND_DIR = PROJECT_DIR / "frontend"
 DB_PATH = BACKEND_DIR / "weather_logs.db"
 KST = timezone(timedelta(hours=9))
 
+
+def load_env_file(path: Path, names: tuple[str, ...]) -> None:
+    """.env에서 이 앱이 쓰는 값만 읽는다. 이미 설정된 환경변수가 우선한다."""
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        name, sep, value = line.partition("=")
+        name = name.strip()
+        if sep and name in names:
+            os.environ.setdefault(name, value.strip().strip("'\""))
+
+
+load_env_file(PROJECT_DIR / ".env", ("KMA_SERVICE_KEY", "KMA_NX", "KMA_NY", "SLACK_WEBHOOK_URL"))
+
 # 기상청 단기예보 API - 초단기실황 조회 (공공데이터포털 서비스 키 필요)
 KMA_URL = "https://apis.data.go.kr/1360000/VilageFcstInfoService_2.0/getUltraSrtNcst"
 KMA_SERVICE_KEY = os.getenv("KMA_SERVICE_KEY", "")
 KMA_NX = int(os.getenv("KMA_NX", "55"))   # 격자 X (서울 기준: 55)
 KMA_NY = int(os.getenv("KMA_NY", "127"))  # 격자 Y (서울 기준: 127)
+# Slack Incoming Webhook 주소 (https://hooks.slack.com/services/...)
+SLACK_WEBHOOK_URL = os.getenv("SLACK_WEBHOOK_URL", "")
 
 PTY_LABELS = {
     "0": "강수 없음",
@@ -120,6 +136,8 @@ def _redact(text: str) -> str:
     if KMA_SERVICE_KEY:
         for secret in {KMA_SERVICE_KEY, quote(KMA_SERVICE_KEY, safe="")}:
             text = text.replace(secret, "***")
+    if SLACK_WEBHOOK_URL:
+        text = text.replace(SLACK_WEBHOOK_URL, "***")
     return text
 
 
@@ -323,6 +341,43 @@ def generate_report() -> dict:
     )
     add_log("INFO", "리포트 생성 완료")
     return {"report": report}
+
+
+def build_slack_message() -> str:
+    """서울 리포트에 주요 지역 현황을 덧붙인 Slack 메시지를 만든다."""
+    get_weather()  # 데이터가 없거나 오래됐으면 새로 동기화
+    lines = [generate_report()["report"]]
+    try:
+        regions = fetch_regions_weather()
+    except Exception as exc:
+        add_log("WARN", f"Slack 리포트에서 지역 현황 제외 - {exc}")
+    else:
+        lines.append("\n[주요 지역]")
+        lines += [
+            f"• {r['location']}: {r['temperature']}°C · 습도 {r['humidity']}% · {r['precipitation_type']}"
+            for r in regions
+        ]
+    return "\n".join(lines)
+
+
+@app.post("/api/slack-report")
+def send_slack_report() -> dict:
+    """수동 제어: 날씨 리포트를 Slack 채널로 전송한다."""
+    if not SLACK_WEBHOOK_URL:
+        raise HTTPException(status_code=503, detail=".env에 SLACK_WEBHOOK_URL을 설정한 뒤 서버를 다시 시작하세요.")
+    message = build_slack_message()
+    try:
+        resp = requests.post(SLACK_WEBHOOK_URL, json={"text": message}, timeout=5)
+    except requests.RequestException as exc:
+        # 예외 메시지에는 Webhook 주소가 들어가므로 종류만 남긴다
+        error = f"연결 실패: {type(exc).__name__}"
+    else:
+        error = None if resp.status_code == 200 else f"HTTP {resp.status_code} {resp.text[:80]}"
+    if error:
+        add_log("WARN", f"Slack 전송 실패 - {error}")
+        raise HTTPException(status_code=502, detail=f"Slack 전송 실패 ({error})")
+    add_log("INFO", "Slack 날씨 리포트 전송 완료")
+    return {"status": "ok", "message": message}
 
 
 @app.get("/api/logs")
