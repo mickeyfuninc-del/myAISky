@@ -14,10 +14,10 @@ function renderWeather(w) {
   $("temp").textContent = `${w.temperature}°C`;
   $("humidity").textContent = `${w.humidity}%`;
   $("precip").textContent = `${conditionIcon(w.precipitation_type)} ${w.precipitation_type}`;
-  $("source").textContent = w.source === "KMA" ? "기상청 실측" : "샘플 데이터";
+  $("source").textContent = w.source === "KMA" ? "Korea Meteorological Administration (KMA)" : "샘플 데이터";
   $("analysis").textContent =
     `${w.location} · ${w.base_datetime} 기준, 기온 ${w.temperature}°C, 습도 ${w.humidity}%` +
-    ` (${w.precipitation_type}).`;
+    ` (${w.precipitation_type}). 출처: ${w.source === "KMA" ? "Korea Meteorological Administration (KMA)" : "샘플"}`;
 
   const hist = w.history || [];
   const temps = hist.map(h => h.temp);
@@ -59,33 +59,33 @@ function renderLogs(logs) {
   });
 }
 
-function renderGlobal(list) {
-  const box = $("global");
+function renderRegions(list) {
+  const box = $("regions");
   box.textContent = "";
   list.forEach(g => {
     const row = document.createElement("div");
-    row.className = "global-row";
-    const city = document.createElement("span");
-    city.className = "global-city";
-    city.textContent = g.city;
+    row.className = "region-row";
+    const name = document.createElement("span");
+    name.className = "region-name";
+    name.textContent = g.location;
     const cond = document.createElement("span");
-    cond.className = "global-cond";
-    cond.textContent = `${conditionIcon(g.condition)} ${g.condition} · 습도 ${g.humidity}%`;
+    cond.className = "region-cond";
+    cond.textContent = `${conditionIcon(g.precipitation_type)} ${g.precipitation_type} · 습도 ${g.humidity}%`;
     const temp = document.createElement("span");
-    temp.className = "global-temp";
+    temp.className = "region-temp";
     temp.textContent = `${g.temperature}°C`;
-    row.append(city, cond, temp);
+    row.append(name, cond, temp);
     box.append(row);
   });
 }
 
-async function refreshGlobal() {
+async function refreshRegions() {
   try {
-    const res = await fetch("/api/global-weather");
+    const res = await fetch("/api/regions-weather");
     if (!res.ok) throw new Error(res.status);
-    renderGlobal(await res.json());
+    renderRegions(await res.json());
   } catch (e) {
-    $("global").textContent = "Open-Meteo 데이터를 불러오지 못했습니다.";
+    $("regions").textContent = "KMA 지역 데이터를 불러오지 못했습니다.";
   }
 }
 
@@ -100,7 +100,7 @@ async function refresh() {
   } catch (e) {
     $("analysis").textContent = "서버 연결에 실패했습니다.";
   }
-  refreshGlobal();
+  refreshRegions();
 }
 
 $("btn-sync").addEventListener("click", async (ev) => {

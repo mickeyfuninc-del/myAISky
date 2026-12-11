@@ -119,7 +119,7 @@ def add_log(level: str, message: str) -> None:
     })
 
 
-def fetch_kma_current(nx: int = KMA_NX, ny: int = KMA_NY) -> dict:
+def fetch_kma_current(nx: int = KMA_NX, ny: int = KMA_NY, location: str = "서울") -> dict:
     """기상청 초단기실황 API에서 현재 기온과 강수 상태를 가져온다."""
     if not KMA_SERVICE_KEY:
         raise RuntimeError("KMA_SERVICE_KEY 환경변수가 설정되지 않았습니다.")
@@ -152,7 +152,7 @@ def fetch_kma_current(nx: int = KMA_NX, ny: int = KMA_NY) -> dict:
     observed = now.replace(minute=0, second=0, microsecond=0)
     return {
         "source": "KMA",
-        "location": "서울",
+        "location": location,
         "temperature": float(values["T1H"]),
         "humidity": float(values.get("REH", 0)),
         "precipitation_type": PTY_LABELS.get(pty_code, "알 수 없음"),
@@ -179,12 +179,12 @@ def refresh_weather() -> dict:
     global latest_weather, latest_fetched_at
     try:
         data = fetch_kma_current()
-        add_log("INFO", f"기상청 데이터 동기화 완료: {data['temperature']}°C")
+        add_log("INFO", f"Korea Meteorological Administration (KMA) 동기화 완료: {data['temperature']}°C")
     except Exception as exc:  # 네트워크/키 문제 시에도 대시보드는 동작하도록 함
         data = demo_weather()
         add_log("WARN", f"실데이터 조회 실패, 샘플 데이터 사용 - {exc}")
 
-    # 샘플 데이터는 DB에 적재하지 않고, 기상청 실측값만 저장한다
+    # 샘플 데이터는 DB에 적재하지 않고, KMA 실측값만 저장한다
     if data["source"] == "KMA":
         save_weather_log(data["temperature"], data["precipitation_type"], data["timestamp"])
     latest_weather = data
@@ -267,62 +267,50 @@ def get_logs() -> list:
     return list(reversed(agent_logs))
 
 
-# Open-Meteo 글로벌 기상 (API 키 불필요)
-OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
-GLOBAL_CITIES = [
-    ("서울", 37.5665, 126.9780),
-    ("도쿄", 35.6762, 139.6503),
-    ("베이징", 39.9042, 116.4074),
-    ("런던", 51.5074, -0.1278),
-    ("파리", 48.8566, 2.3522),
-    ("뉴욕", 40.7128, -74.0060),
-    ("시드니", -33.8688, 151.2093),
+# KMA 초단기실황 주요 지역 격자 (국내 지역만 제공)
+KMA_REGIONS = [
+    ("서울", 55, 127),
+    ("인천", 55, 124),
+    ("대전", 67, 100),
+    ("대구", 89, 90),
+    ("광주", 58, 74),
+    ("부산", 98, 76),
+    ("제주", 52, 38),
 ]
-# WMO 날씨 코드 → 한글 라벨
-WMO_LABELS = {
-    0: "맑음", 1: "대체로 맑음", 2: "구름 조금", 3: "흐림",
-    45: "안개", 48: "짙은 안개",
-    51: "약한 이슬비", 53: "이슬비", 55: "강한 이슬비",
-    61: "약한 비", 63: "비", 65: "강한 비",
-    71: "약한 눈", 73: "눈", 75: "강한 눈", 77: "싸락눈",
-    80: "소나기", 81: "강한 소나기", 82: "매우 강한 소나기",
-    85: "약한 눈 소나기", 86: "강한 눈 소나기",
-    95: "뇌우", 96: "우박 동반 뇌우", 99: "강한 우박 뇌우",
-}
+REGIONS_TTL = timedelta(minutes=10)
+regions_cache: list[dict] | None = None
+regions_fetched_at: datetime | None = None
 
 
-def fetch_open_meteo() -> list[dict]:
-    """Open-Meteo에서 주요 도시의 현재 기온, 습도, 날씨 상태를 한 번에 가져온다."""
-    params = {
-        "latitude": ",".join(str(lat) for _, lat, _ in GLOBAL_CITIES),
-        "longitude": ",".join(str(lon) for _, _, lon in GLOBAL_CITIES),
-        "current": "temperature_2m,relative_humidity_2m,weather_code",
-        "timezone": "auto",
-    }
-    resp = requests.get(OPEN_METEO_URL, params=params, timeout=8)
-    resp.raise_for_status()
+def fetch_regions_weather() -> list[dict]:
+    """KMA 초단기실황으로 주요 지역의 현재 기온과 상태를 가져온다. 10분간 캐시한다."""
+    global regions_cache, regions_fetched_at
+    now = datetime.now(KST)
+    if regions_cache is not None and now - regions_fetched_at <= REGIONS_TTL:
+        return regions_cache
 
     results = []
-    for (city, _, _), item in zip(GLOBAL_CITIES, resp.json()):
-        cur = item["current"]
-        results.append({
-            "city": city,
-            "temperature": cur["temperature_2m"],
-            "humidity": cur["relative_humidity_2m"],
-            "condition": WMO_LABELS.get(cur["weather_code"], "알 수 없음"),
-            "time": cur["time"][11:16],
-        })
+    for name, nx, ny in KMA_REGIONS:
+        try:
+            results.append(fetch_kma_current(nx, ny, location=name))
+        except Exception as exc:
+            add_log("WARN", f"KMA {name} 조회 실패 - {exc}")
+    if not results:
+        raise RuntimeError("모든 지역 조회에 실패했습니다.")
+
+    regions_cache = results
+    regions_fetched_at = now
     return results
 
 
-@app.get("/api/global-weather")
-def get_global_weather() -> list[dict]:
-    """Open-Meteo 글로벌 도시 현재 날씨 목록."""
+@app.get("/api/regions-weather")
+def get_regions_weather() -> list[dict]:
+    """KMA 주요 지역 현재 날씨 목록."""
     try:
-        return fetch_open_meteo()
+        return fetch_regions_weather()
     except Exception as exc:
-        add_log("WARN", f"Open-Meteo 조회 실패 - {exc}")
-        raise HTTPException(status_code=502, detail="Open-Meteo 데이터를 가져오지 못했습니다.")
+        add_log("WARN", f"KMA 지역 날씨 조회 실패 - {exc}")
+        raise HTTPException(status_code=502, detail="KMA 지역 데이터를 가져오지 못했습니다.")
 
 
 # ---------------------------------------------------------------- UI

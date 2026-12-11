@@ -20,7 +20,7 @@
     <div class="card"><div class="stat-label">현재 기온</div><div class="stat-value" id="temp">--°C</div></div>
     <div class="card"><div class="stat-label">습도</div><div class="stat-value" id="humidity">--%</div></div>
     <div class="card"><div class="stat-label">강수 상태</div><div class="stat-value" id="precip">--</div></div>
-    <div class="card"><div class="stat-label">데이터 출처</div><div class="stat-value" id="source">--</div></div>
+    <div class="card"><div class="stat-label">데이터 출처</div><div class="stat-value stat-source" id="source">--</div></div>
   </section>
 
   <section class="main">
@@ -31,9 +31,9 @@
     </div>
 
     <div class="agent">
-      <div class="global-box">
-        <h3>Open-Meteo 글로벌 기상</h3>
-        <div class="global-list" id="global"></div>
+      <div class="region-box">
+        <h3>KMA 주요 지역 실시간</h3>
+        <div class="region-list" id="regions"></div>
       </div>
       <h2>AI 에이전트 실시간 로그</h2>
       <div class="log-list" id="logs"></div>
