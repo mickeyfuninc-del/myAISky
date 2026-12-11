@@ -19,27 +19,103 @@ function renderWeather(w) {
     `${w.location} · ${w.base_datetime} 기준, 기온 ${w.temperature}°C, 습도 ${w.humidity}%` +
     ` (${w.precipitation_type}). 출처: ${w.source === "KMA" ? "Korea Meteorological Administration (KMA)" : "샘플"}`;
 
-  const hist = w.history || [];
-  const temps = hist.map(h => h.temp);
-  const min = Math.min(...temps), max = Math.max(...temps);
-  const span = max - min || 1;
-  const trend = $("trend");
-  trend.textContent = "";
-  hist.forEach(h => {
-    const wrap = document.createElement("div");
-    wrap.className = "bar-wrap";
-    const val = document.createElement("div");
-    val.className = "bar-value";
-    val.textContent = h.temp;
-    const bar = document.createElement("div");
-    bar.className = "bar";
-    bar.style.height = `${30 + ((h.temp - min) / span) * 110}px`;
-    const label = document.createElement("div");
-    label.className = "bar-label";
-    label.textContent = h.time;
-    wrap.append(val, bar, label);
-    trend.append(wrap);
+}
+
+// 지역마다 고정된 색 (차트 선, 범례, 지역 목록에 공통 사용)
+const REGION_COLOR_MAP = {
+  "서울": "#E0A060",
+  "인천": "#6FBF95",
+  "대전": "#7FA3DD",
+  "대구": "#E07A62",
+  "광주": "#B494DB",
+  "부산": "#58B5B5",
+  "제주": "#E3D16A",
+};
+
+function regionColor(name) {
+  return REGION_COLOR_MAP[name] || "#9A9A9A";
+}
+
+function svgEl(tag, attrs = {}) {
+  const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  return el;
+}
+
+function renderTrend(data) {
+  const box = $("trend");
+  box.textContent = "";
+  const points = data.points || [];
+  if (points.length === 0) {
+    box.innerHTML = '<div class="empty">기록을 모으는 중입니다. 지역 데이터가 갱신되면 선이 그려집니다.</div>';
+    return;
+  }
+
+  const W = 640, H = 260, PL = 44, PR = 16, PT = 14, PB = 30;
+  const plotW = W - PL - PR, plotH = H - PT - PB;
+  const values = points.flatMap(p => Object.values(p.values)).filter(v => v != null);
+  const min = Math.floor(Math.min(...values)) - 1;
+  const max = Math.ceil(Math.max(...values)) + 1;
+  const x = i => PL + (points.length === 1 ? plotW / 2 : (i * plotW) / (points.length - 1));
+  const y = v => PT + ((max - v) * plotH) / (max - min || 1);
+
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "지역별 온도 선그래프" });
+
+  // 가로 격자선 + Y축 눈금
+  for (let t = 0; t <= 4; t++) {
+    const v = min + ((max - min) * t) / 4;
+    svg.append(svgEl("line", { x1: PL, x2: W - PR, y1: y(v), y2: y(v), stroke: "#E6DFD0", "stroke-width": 1 }));
+    const label = svgEl("text", { x: PL - 8, y: y(v) + 4, "text-anchor": "end", "font-size": 11, fill: "#7A7566" });
+    label.textContent = `${v.toFixed(0)}°`;
+    svg.append(label);
+  }
+
+  // X축 시간 라벨 (최대 6개)
+  const step = Math.ceil(points.length / 6);
+  points.forEach((p, i) => {
+    if (i % step !== 0 && i !== points.length - 1) return;
+    const label = svgEl("text", { x: x(i), y: H - 8, "text-anchor": "middle", "font-size": 11, fill: "#7A7566" });
+    label.textContent = p.time;
+    svg.append(label);
   });
+
+  // 지역별 선 + 점
+  (data.regions || []).forEach((region, ri) => {
+    const color = regionColor(region);
+    const pts = points
+      .map((p, i) => ({ i, v: p.values[region] }))
+      .filter(d => d.v != null);
+    if (pts.length === 0) return;
+    const d = pts.map((q, k) => `${k === 0 ? "M" : "L"}${x(q.i)},${y(q.v)}`).join(" ");
+    svg.append(svgEl("path", { d, fill: "none", stroke: color, "stroke-width": 2.2, "stroke-linejoin": "round" }));
+    pts.forEach(q => svg.append(svgEl("circle", { cx: x(q.i), cy: y(q.v), r: 3, fill: color })));
+  });
+
+  box.append(svg);
+
+  // 범례: 지역명 + 최신 기온
+  const latest = points[points.length - 1].values;
+  const legend = document.createElement("div");
+  legend.className = "legend";
+  (data.regions || []).forEach((region, ri) => {
+    const item = document.createElement("span");
+    item.className = "legend-item";
+    const sw = document.createElement("span");
+    sw.className = "legend-swatch";
+    sw.style.background = regionColor(region);
+    const v = latest[region];
+    item.append(sw, document.createTextNode(`${region} ${v != null ? v + "°C" : "-"}`));
+    legend.append(item);
+  });
+  box.append(legend);
+}
+
+async function refreshTrend() {
+  try {
+    renderTrend(await fetch("/api/regions-history").then(r => r.json()));
+  } catch (e) {
+    $("trend").textContent = "트렌드 데이터를 불러오지 못했습니다.";
+  }
 }
 
 function renderLogs(logs) {
@@ -68,6 +144,7 @@ function renderRegions(list) {
     const name = document.createElement("span");
     name.className = "region-name";
     name.textContent = g.location;
+    name.style.color = regionColor(g.location);
     const cond = document.createElement("span");
     cond.className = "region-cond";
     cond.textContent = `${conditionIcon(g.precipitation_type)} ${g.precipitation_type} · 습도 ${g.humidity}%`;
@@ -87,6 +164,7 @@ async function refreshRegions() {
   } catch (e) {
     $("regions").textContent = "KMA 지역 데이터를 불러오지 못했습니다.";
   }
+  await refreshTrend();
 }
 
 async function refresh() {

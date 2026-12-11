@@ -317,6 +317,7 @@ KMA_REGIONS = [
 REGIONS_TTL = timedelta(minutes=10)
 regions_cache: list[dict] | None = None
 regions_fetched_at: datetime | None = None
+regions_history: deque = deque(maxlen=48)  # 지역별 온도 기록 (선그래프용, 재시작 시 초기화)
 
 
 def fetch_regions_weather() -> list[dict]:
@@ -337,6 +338,10 @@ def fetch_regions_weather() -> list[dict]:
 
     regions_cache = results
     regions_fetched_at = now
+    regions_history.append({
+        "time": now.strftime("%H:%M"),
+        "values": {r["location"]: r["temperature"] for r in results},
+    })
     return results
 
 
@@ -348,6 +353,12 @@ def get_regions_weather() -> list[dict]:
     except Exception as exc:
         add_log("WARN", f"KMA 지역 날씨 조회 실패 - {exc}")
         raise HTTPException(status_code=502, detail="KMA 지역 데이터를 가져오지 못했습니다.")
+
+
+@app.get("/api/regions-history")
+def get_regions_history() -> dict:
+    """지역별 온도 기록 (시간순). 선그래프에 사용한다."""
+    return {"regions": [name for name, _, _ in KMA_REGIONS], "points": list(regions_history)}
 
 
 # ---------------------------------------------------------------- UI

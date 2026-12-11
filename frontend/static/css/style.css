@@ -114,6 +114,13 @@ h1 { margin: 0; font-size: 30px; letter-spacing: -0.5px; }
 
 .stat-source { font-size: 15px; line-height: 1.4; }
 
+.chart { min-height: 240px; }
+.chart svg { width: 100%; height: auto; display: block; }
+.chart .empty { color: var(--muted); font-size: 13px; padding: 40px 0; text-align: center; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; font-size: 12px; color: var(--muted); }
+.legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.legend-swatch { width: 10px; height: 10px; border-radius: 3px; }
+
 .control-row { display: flex; gap: 12px; flex-wrap: wrap; }
 
 button {
