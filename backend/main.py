@@ -114,12 +114,21 @@ WEATHER_TTL = timedelta(minutes=10)  # 이 시간이 지나면 /api/weather 호�
 agent_logs: deque = deque(maxlen=100)
 
 
+def _redact(text: str) -> str:
+    """로그에 서비스 키가 노출되지 않도록 원문/URL 인코딩 형태를 모두 가린다."""
+    from urllib.parse import quote
+    if KMA_SERVICE_KEY:
+        for secret in {KMA_SERVICE_KEY, quote(KMA_SERVICE_KEY, safe="")}:
+            text = text.replace(secret, "***")
+    return text
+
+
 def add_log(level: str, message: str) -> None:
     """AI 에이전트 로그 패널에 표시될 항목을 기록한다."""
     agent_logs.append({
         "time": datetime.now(KST).strftime("%H:%M:%S"),
         "level": level,
-        "message": message,
+        "message": _redact(message),
     })
 
 
@@ -143,9 +152,18 @@ def fetch_kma_current(nx: int = KMA_NX, ny: int = KMA_NY, location: str = "서�
         "nx": nx,
         "ny": ny,
     }
-    resp = requests.get(KMA_URL, params=params, timeout=5)
-    resp.raise_for_status()
-    body = resp.json()["response"]
+    try:
+        resp = requests.get(KMA_URL, params=params, timeout=5)
+    except requests.RequestException as exc:
+        # requests 예외 메시지에는 URL(서비스 키 포함)이 들어가므로 종류만 남긴다
+        raise RuntimeError(f"기상청 API 연결 실패: {type(exc).__name__}") from None
+    if resp.status_code != 200:
+        # 403(키 거부/미승인), 401, 429, 5xx 등 상태 코드만 보고한다
+        raise RuntimeError(f"기상청 API HTTP {resp.status_code}")
+    try:
+        body = resp.json()["response"]
+    except (ValueError, KeyError) as exc:
+        raise RuntimeError(f"기상청 API 응답 형식 오류: {type(exc).__name__}") from None
     if body["header"]["resultCode"] != "00":
         raise RuntimeError(f"기상청 API 오류: {body['header']['resultMsg']}")
 
@@ -178,18 +196,27 @@ def demo_weather() -> dict:
     }
 
 
+last_good_weather: dict | None = None  # 마지막 KMA 실측 성공값 (장애/키 거부 시 폴백용)
+
+
 def refresh_weather() -> dict:
     """기상 데이터를 새로 가져와 DB에 적재하고 최신 상태를 갱신한다."""
-    global latest_weather, latest_fetched_at
+    global latest_weather, latest_fetched_at, last_good_weather
     try:
         data = fetch_kma_current()
+        last_good_weather = data
         add_log("INFO", f"Korea Meteorological Administration (KMA) 동기화 완료: {data['temperature']}°C")
     except Exception as exc:  # 네트워크/키 문제 시에도 대시보드는 동작하도록 함
-        data = demo_weather()
-        add_log("WARN", f"실데이터 조회 실패, 샘플 데이터 사용 - {exc}")
+        if last_good_weather is not None:
+            # 마지막 성공 캐시 사용 (cached=True: 새 관측값이 아니므로 DB에 다시 적재하지 않음)
+            data = {**last_good_weather, "cached": True}
+            add_log("WARN", f"실데이터 조회 실패, 마지막 성공 캐시 사용 - {exc}")
+        else:
+            data = demo_weather()
+            add_log("WARN", f"실데이터 조회 실패, 샘플 데이터 사용 - {exc}")
 
-    # 샘플 데이터는 DB에 적재하지 않고, KMA 실측값만 저장한다
-    if data["source"] == "KMA":
+    # 샘플 데이터·캐시 데이터는 DB에 적재하지 않고, 새로 받은 KMA 실측값만 저장한다
+    if data["source"] == "KMA" and not data.get("cached"):
         save_weather_log(data["temperature"], data["precipitation_type"], data["timestamp"])
     latest_weather = data
     latest_fetched_at = datetime.now(KST)
@@ -334,6 +361,11 @@ def fetch_regions_weather() -> list[dict]:
         except Exception as exc:
             add_log("WARN", f"KMA {name} 조회 실패 - {exc}")
     if not results:
+        if regions_cache is not None:
+            # 전부 실패 시 마지막 성공 캐시를 쓰고, 10분 동안은 재호출하지 않아 KMA 호출 폭주를 막는다
+            add_log("WARN", "KMA 지역 조회 전부 실패, 마지막 성공 캐시 사용")
+            regions_fetched_at = now
+            return regions_cache
         raise RuntimeError("모든 지역 조회에 실패했습니다.")
 
     regions_cache = results
