@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>myAISky Dashboard</title>
+<link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+<div class="container">
+  <header>
+    <div>
+      <h1>myAISky</h1>
+      <p class="subtitle">AI Weather &amp; Agent Monitoring Dashboard</p>
+    </div>
+    <div class="badge"><span class="dot"></span>24/7 Sandbox Active</div>
+  </header>
+
+  <section class="stats">
+    <div class="card"><div class="stat-label">현재 기온</div><div class="stat-value" id="temp">--°C</div></div>
+    <div class="card"><div class="stat-label">습도</div><div class="stat-value" id="humidity">--%</div></div>
+    <div class="card"><div class="stat-label">강수 상태</div><div class="stat-value" id="precip">--</div></div>
+    <div class="card"><div class="stat-label">데이터 출처</div><div class="stat-value" id="source">--</div></div>
+  </section>
+
+  <section class="main">
+    <div class="card">
+      <h2>실시간 기상 데이터 분석 · 온도 트렌드</h2>
+      <p class="analysis" id="analysis">데이터를 불러오는 중입니다...</p>
+      <div class="trend" id="trend"></div>
+    </div>
+
+    <div class="agent">
+      <h2>AI 에이전트 실시간 로그</h2>
+      <div class="log-list" id="logs"></div>
+    </div>
+  </section>
+
+  <section class="card control">
+    <h2>Manual Control Panel</h2>
+    <div class="control-row">
+      <button class="btn-primary" id="btn-sync">데이터 동기화</button>
+      <button class="btn-ghost" id="btn-report">리포트 생성</button>
+    </div>
+    <pre id="output">동기화 또는 리포트 생성 버튼을 눌러 주세요.</pre>
+  </section>
+
+  <footer>myAISky · FastAPI backend · SQLite</footer>
+</div>
+
+<script src="/static/js/app.js"></script>
+</body>
+</html>
