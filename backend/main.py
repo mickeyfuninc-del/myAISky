@@ -105,6 +105,8 @@ app.mount("/static", StaticFiles(directory=FRONTEND_DIR / "static"), name="stati
 
 # 메모리 상태
 latest_weather: dict | None = None
+latest_fetched_at: datetime | None = None
+WEATHER_TTL = timedelta(minutes=10)  # 이 시간이 지나면 /api/weather 호출 시 자동 재동기화
 agent_logs: deque = deque(maxlen=100)
 
 
@@ -174,7 +176,7 @@ def demo_weather() -> dict:
 
 def refresh_weather() -> dict:
     """기상 데이터를 새로 가져와 DB에 적재하고 최신 상태를 갱신한다."""
-    global latest_weather
+    global latest_weather, latest_fetched_at
     try:
         data = fetch_kma_current()
         add_log("INFO", f"기상청 데이터 동기화 완료: {data['temperature']}°C")
@@ -186,6 +188,7 @@ def refresh_weather() -> dict:
     if data["source"] == "KMA":
         save_weather_log(data["temperature"], data["precipitation_type"], data["timestamp"])
     latest_weather = data
+    latest_fetched_at = datetime.now(KST)
     return data
 
 
@@ -193,7 +196,8 @@ def refresh_weather() -> dict:
 @app.get("/api/weather")
 def get_weather() -> dict:
     """현재 기상 데이터 + 최근 온도 히스토리 (최초 호출 시 자동 동기화)."""
-    data = latest_weather or refresh_weather()
+    stale = latest_fetched_at is None or datetime.now(KST) - latest_fetched_at > WEATHER_TTL
+    data = refresh_weather() if latest_weather is None or stale else latest_weather
     return {**data, "history": recent_temperatures()}
 
 
