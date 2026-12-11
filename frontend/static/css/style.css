@@ -126,6 +126,8 @@ button:disabled { opacity: .5; cursor: default; transform: none; }
 
 .btn-primary { background: var(--ink); color: var(--cream); }
 .btn-ghost { background: transparent; color: var(--ink); border: 1px solid var(--ink); }
+.btn-toggle { background: #FFFFFF; color: var(--ink); border: 1px solid var(--line); }
+.btn-toggle.is-on { background: var(--ok); color: #FFFFFF; border-color: var(--ok); }
 
 pre {
   background: #F3EEE3; border-radius: 12px; padding: 14px; margin: 14px 0 0;

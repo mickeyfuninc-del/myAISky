@@ -4,6 +4,7 @@ Run from the project root (see run.bat):
     uvicorn backend.main:app --reload
 """
 
+import asyncio
 import os
 import sqlite3
 from collections import deque
@@ -15,6 +16,7 @@ import requests
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 
 BACKEND_DIR = Path(__file__).resolve().parent
 PROJECT_DIR = BACKEND_DIR.parent
@@ -95,7 +97,9 @@ def recent_temperatures(limit: int = 12) -> list[dict]:
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
+    auto_task = asyncio.create_task(auto_sync_loop())
     yield
+    auto_task.cancel()
 
 
 app = FastAPI(title="myAISky", version="0.2.0", lifespan=lifespan)
@@ -205,6 +209,39 @@ def get_weather() -> dict:
 def sync_weather() -> dict:
     """수동 제어: 기상 데이터를 다시 동기화하고 DB에 적재한다."""
     return {"status": "ok", "weather": refresh_weather()}
+
+
+# ---------------------------------------------------------------- 자동 동기화
+AUTO_SYNC_INTERVAL_SECONDS = 600  # 10분
+auto_sync_enabled = False
+
+
+class AutoSyncToggle(BaseModel):
+    enabled: bool
+
+
+async def auto_sync_loop() -> None:
+    """켜져 있을 때 10분마다 기상 데이터를 동기화한다 (서버 백그라운드 작업)."""
+    while True:
+        await asyncio.sleep(AUTO_SYNC_INTERVAL_SECONDS)
+        if auto_sync_enabled:
+            await asyncio.to_thread(refresh_weather)
+            add_log("INFO", "자동 동기화 실행 (10분 주기)")
+
+
+@app.get("/api/auto-sync")
+def get_auto_sync() -> dict:
+    """자동 동기화 상태 조회."""
+    return {"enabled": auto_sync_enabled, "interval_minutes": AUTO_SYNC_INTERVAL_SECONDS // 60}
+
+
+@app.post("/api/auto-sync")
+def set_auto_sync(body: AutoSyncToggle) -> dict:
+    """자동 동기화 on/off 전환."""
+    global auto_sync_enabled
+    auto_sync_enabled = body.enabled
+    add_log("INFO", f"자동 동기화 {'ON' if auto_sync_enabled else 'OFF'} (10분 주기)")
+    return {"enabled": auto_sync_enabled, "interval_minutes": AUTO_SYNC_INTERVAL_SECONDS // 60}
 
 
 @app.get("/api/weather/logs")

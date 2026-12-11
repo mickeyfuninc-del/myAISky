@@ -134,5 +134,43 @@ $("btn-report").addEventListener("click", async (ev) => {
   }
 });
 
+function renderAutoSync(state) {
+  const btn = $("btn-auto");
+  btn.textContent = `10분 자동 동기화: ${state.enabled ? "ON" : "OFF"}`;
+  btn.classList.toggle("is-on", state.enabled);
+  btn.setAttribute("aria-pressed", String(state.enabled));
+}
+
+async function loadAutoSync() {
+  try {
+    renderAutoSync(await fetch("/api/auto-sync").then(r => r.json()));
+  } catch (e) {
+    $("btn-auto").textContent = "자동 동기화 상태를 불러오지 못했습니다";
+  }
+}
+
+$("btn-auto").addEventListener("click", async (ev) => {
+  const btn = ev.currentTarget;
+  const next = btn.getAttribute("aria-pressed") !== "true";
+  btn.disabled = true;
+  try {
+    const res = await fetch("/api/auto-sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: next }),
+    });
+    const state = await res.json();
+    renderAutoSync(state);
+    $("output").textContent = state.enabled
+      ? "자동 동기화를 켰습니다. 10분마다 기상청 데이터를 가져옵니다."
+      : "자동 동기화를 껐습니다.";
+  } catch (e) {
+    $("output").textContent = "자동 동기화 설정 실패: " + e;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
 refresh();
+loadAutoSync();
 setInterval(refresh, 60000);
