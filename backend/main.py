@@ -25,8 +25,8 @@ KST = timezone(timedelta(hours=9))
 # 기상청 단기예보 API - 초단기실황 조회 (공공데이터포털 서비스 키 필요)
 KMA_URL = "https://apis.data.go.kr/1360000/VilageFcstInfoService_2.0/getUltraSrtNcst"
 KMA_SERVICE_KEY = os.getenv("KMA_SERVICE_KEY", "")
-KMA_NX = int(os.getenv("KMA_NX", "60"))   # 격자 X (기본: 서울)
-KMA_NY = int(os.getenv("KMA_NY", "127"))  # 격자 Y (기본: 서울)
+KMA_NX = int(os.getenv("KMA_NX", "55"))   # 격자 X (서울 기준: 55)
+KMA_NY = int(os.getenv("KMA_NY", "127"))  # 격자 Y (서울 기준: 127)
 
 PTY_LABELS = {
     "0": "강수 없음",
@@ -71,9 +71,8 @@ def init_db() -> None:
         conn.execute(SCHEMA)
 
 
-def save_weather_log(temperature: float, condition: str) -> int:
+def save_weather_log(temperature: float, condition: str, timestamp: str) -> int:
     """기상 기록을 파라미터 바인딩으로 안전하게 적재하고 id를 반환한다."""
-    timestamp = datetime.now(KST).isoformat(timespec="seconds")
     with get_db() as conn:
         cur = conn.execute(
             "INSERT INTO weather_logs (temperature, condition, timestamp) VALUES (?, ?, ?)",
@@ -148,13 +147,15 @@ def fetch_kma_current(nx: int = KMA_NX, ny: int = KMA_NY) -> dict:
     values = {item["category"]: item["obsrValue"] for item in items}
     pty_code = str(int(float(values.get("PTY", 0))))
 
+    observed = now.replace(minute=0, second=0, microsecond=0)
     return {
         "source": "KMA",
         "location": "서울",
         "temperature": float(values["T1H"]),
         "humidity": float(values.get("REH", 0)),
         "precipitation_type": PTY_LABELS.get(pty_code, "알 수 없음"),
-        "base_datetime": now.strftime("%Y-%m-%d %H:00"),
+        "base_datetime": observed.strftime("%Y-%m-%d %H:00"),
+        "timestamp": observed.isoformat(timespec="seconds"),
     }
 
 
@@ -181,7 +182,9 @@ def refresh_weather() -> dict:
         data = demo_weather()
         add_log("WARN", f"실데이터 조회 실패, 샘플 데이터 사용 - {exc}")
 
-    save_weather_log(data["temperature"], data["precipitation_type"])
+    # 샘플 데이터는 DB에 적재하지 않고, 기상청 실측값만 저장한다
+    if data["source"] == "KMA":
+        save_weather_log(data["temperature"], data["precipitation_type"], data["timestamp"])
     latest_weather = data
     return data
 

@@ -1,10 +1,17 @@
 const $ = (id) => document.getElementById(id);
 
+function conditionIcon(condition) {
+  if (condition.includes("눈")) return "❄️";
+  if (condition.includes("비") || condition.includes("빗방울")) return "🌧️";
+  if (condition === "강수 없음") return "☀️";
+  return "🌡️";
+}
+
 function renderWeather(w) {
   $("temp").textContent = `${w.temperature}°C`;
   $("humidity").textContent = `${w.humidity}%`;
-  $("precip").textContent = w.precipitation_type;
-  $("source").textContent = w.source === "KMA" ? "기상청" : "샘플";
+  $("precip").textContent = `${conditionIcon(w.precipitation_type)} ${w.precipitation_type}`;
+  $("source").textContent = w.source === "KMA" ? "기상청 실측" : "샘플 데이터";
   $("analysis").textContent =
     `${w.location} · ${w.base_datetime} 기준, 기온 ${w.temperature}°C, 습도 ${w.humidity}%` +
     ` (${w.precipitation_type}).`;
