@@ -102,6 +102,16 @@ h1 { margin: 0; font-size: 30px; letter-spacing: -0.5px; }
 .lvl-ERROR { color: #F28B82; }
 .log-time { color: #8A8F99; margin-right: 8px; }
 
+.global-box { margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid #353941; }
+.global-box h3 { margin: 0 0 8px; font-size: 14px; color: #FFFFFF; }
+.global-row {
+  display: grid; grid-template-columns: 0.8fr 1.6fr auto; gap: 8px;
+  align-items: center; font-size: 13px; padding: 5px 0; border-bottom: 1px dashed #2C3036;
+}
+.global-city { color: #FFFFFF; font-weight: 600; }
+.global-cond { color: #A9B0BC; font-size: 12px; }
+.global-temp { font-family: Consolas, monospace; color: #F2C46D; }
+
 .control-row { display: flex; gap: 12px; flex-wrap: wrap; }
 
 button {

@@ -1,9 +1,12 @@
 const $ = (id) => document.getElementById(id);
 
-function conditionIcon(condition) {
-  if (condition.includes("눈")) return "❄️";
-  if (condition.includes("비") || condition.includes("빗방울")) return "🌧️";
-  if (condition === "강수 없음") return "☀️";
+function conditionIcon(c) {
+  if (c.includes("눈")) return "❄️";
+  if (c.includes("뇌우")) return "⛈️";
+  if (c.includes("비") || c.includes("빗방울") || c.includes("소나기")) return "🌧️";
+  if (c.includes("흐림") || c.includes("구름")) return "☁️";
+  if (c.includes("안개")) return "🌫️";
+  if (c.includes("맑음") || c === "강수 없음") return "☀️";
   return "🌡️";
 }
 
@@ -56,6 +59,36 @@ function renderLogs(logs) {
   });
 }
 
+function renderGlobal(list) {
+  const box = $("global");
+  box.textContent = "";
+  list.forEach(g => {
+    const row = document.createElement("div");
+    row.className = "global-row";
+    const city = document.createElement("span");
+    city.className = "global-city";
+    city.textContent = g.city;
+    const cond = document.createElement("span");
+    cond.className = "global-cond";
+    cond.textContent = `${conditionIcon(g.condition)} ${g.condition} · 습도 ${g.humidity}%`;
+    const temp = document.createElement("span");
+    temp.className = "global-temp";
+    temp.textContent = `${g.temperature}°C`;
+    row.append(city, cond, temp);
+    box.append(row);
+  });
+}
+
+async function refreshGlobal() {
+  try {
+    const res = await fetch("/api/global-weather");
+    if (!res.ok) throw new Error(res.status);
+    renderGlobal(await res.json());
+  } catch (e) {
+    $("global").textContent = "Open-Meteo 데이터를 불러오지 못했습니다.";
+  }
+}
+
 async function refresh() {
   try {
     const [w, logs] = await Promise.all([
@@ -67,6 +100,7 @@ async function refresh() {
   } catch (e) {
     $("analysis").textContent = "서버 연결에 실패했습니다.";
   }
+  refreshGlobal();
 }
 
 $("btn-sync").addEventListener("click", async (ev) => {

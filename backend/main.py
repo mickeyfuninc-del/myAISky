@@ -267,6 +267,64 @@ def get_logs() -> list:
     return list(reversed(agent_logs))
 
 
+# Open-Meteo 글로벌 기상 (API 키 불필요)
+OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
+GLOBAL_CITIES = [
+    ("서울", 37.5665, 126.9780),
+    ("도쿄", 35.6762, 139.6503),
+    ("베이징", 39.9042, 116.4074),
+    ("런던", 51.5074, -0.1278),
+    ("파리", 48.8566, 2.3522),
+    ("뉴욕", 40.7128, -74.0060),
+    ("시드니", -33.8688, 151.2093),
+]
+# WMO 날씨 코드 → 한글 라벨
+WMO_LABELS = {
+    0: "맑음", 1: "대체로 맑음", 2: "구름 조금", 3: "흐림",
+    45: "안개", 48: "짙은 안개",
+    51: "약한 이슬비", 53: "이슬비", 55: "강한 이슬비",
+    61: "약한 비", 63: "비", 65: "강한 비",
+    71: "약한 눈", 73: "눈", 75: "강한 눈", 77: "싸락눈",
+    80: "소나기", 81: "강한 소나기", 82: "매우 강한 소나기",
+    85: "약한 눈 소나기", 86: "강한 눈 소나기",
+    95: "뇌우", 96: "우박 동반 뇌우", 99: "강한 우박 뇌우",
+}
+
+
+def fetch_open_meteo() -> list[dict]:
+    """Open-Meteo에서 주요 도시의 현재 기온, 습도, 날씨 상태를 한 번에 가져온다."""
+    params = {
+        "latitude": ",".join(str(lat) for _, lat, _ in GLOBAL_CITIES),
+        "longitude": ",".join(str(lon) for _, _, lon in GLOBAL_CITIES),
+        "current": "temperature_2m,relative_humidity_2m,weather_code",
+        "timezone": "auto",
+    }
+    resp = requests.get(OPEN_METEO_URL, params=params, timeout=8)
+    resp.raise_for_status()
+
+    results = []
+    for (city, _, _), item in zip(GLOBAL_CITIES, resp.json()):
+        cur = item["current"]
+        results.append({
+            "city": city,
+            "temperature": cur["temperature_2m"],
+            "humidity": cur["relative_humidity_2m"],
+            "condition": WMO_LABELS.get(cur["weather_code"], "알 수 없음"),
+            "time": cur["time"][11:16],
+        })
+    return results
+
+
+@app.get("/api/global-weather")
+def get_global_weather() -> list[dict]:
+    """Open-Meteo 글로벌 도시 현재 날씨 목록."""
+    try:
+        return fetch_open_meteo()
+    except Exception as exc:
+        add_log("WARN", f"Open-Meteo 조회 실패 - {exc}")
+        raise HTTPException(status_code=502, detail="Open-Meteo 데이터를 가져오지 못했습니다.")
+
+
 # ---------------------------------------------------------------- UI
 @app.get("/", response_class=HTMLResponse)
 def dashboard() -> str:
